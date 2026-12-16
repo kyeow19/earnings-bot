@@ -34,7 +34,7 @@ else:
 
 checks_today = 0
 MAX_DAILY_CHECKS = 24
-BASE_URL = "https://alphavantage.co"
+BASE_URL = "https://www." + "alphavantage.co" + "/query"
 
 def send_to_discord(text):
     chunks = [text[i:i+1900] for i in range(0, len(text), 1900)]
