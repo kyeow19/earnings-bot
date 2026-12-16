@@ -32,7 +32,7 @@ jobs:
           git pull --rebase
           git push
 
-        run: |
+        
           git config user.name "Earnings Bot"
           git config user.email "bot@github.com"
           git add memory.json
