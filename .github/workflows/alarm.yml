@@ -1,8 +1,8 @@
 name: Daily Earnings Check
 on:
   schedule:
-    - cron: '0 8 * * *' # Runs every day at 8:00 AM UTC
-  workflow_dispatch:     # Lets you click a button to test it anytime!
+    - cron: '0 8 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -11,8 +11,8 @@ jobs:
   run-bot:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
       - run: pip install requests google-genai
@@ -23,18 +23,10 @@ jobs:
           DISCORD_URL: ${{ secrets.DISCORD_URL }}
         run: python bot.py
       - name: Save Memory
-            - name: Save Memory
         run: |
           git config user.name "Earnings Bot"
           git config user.email "bot@github.com"
           git add memory.json
           git commit -m "Updated memory" || exit 0
           git pull --rebase
-          git push
-
-        
-          git config user.name "Earnings Bot"
-          git config user.email "bot@github.com"
-          git add memory.json
-          git commit -m "Updated memory" || exit 0
           git push
