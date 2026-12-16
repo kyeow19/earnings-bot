@@ -2,7 +2,11 @@
   "read_calls": [
     "BYND_2026_Q1",
     "BYND_2026_Q2",
-    "BYND_2026_Q3"
+    "BYND_2026_Q3",
+    "HIMS_2026_Q1",
+    "HIMS_2026_Q2",
+    "HIMS_2026_Q3",
+    "AMD_2026_Q2"
   ],
   "market_caps": {}
 }
