@@ -23,6 +23,15 @@ jobs:
           DISCORD_URL: ${{ secrets.DISCORD_URL }}
         run: python bot.py
       - name: Save Memory
+            - name: Save Memory
+        run: |
+          git config user.name "Earnings Bot"
+          git config user.email "bot@github.com"
+          git add memory.json
+          git commit -m "Updated memory" || exit 0
+          git pull --rebase
+          git push
+
         run: |
           git config user.name "Earnings Bot"
           git config user.email "bot@github.com"
