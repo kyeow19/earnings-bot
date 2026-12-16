@@ -1,5 +1,3 @@
-1. eplace all the code inside bot.py with this clean version (I split the URLs into short pieces so they are 100% immune to copy-paste truncation):
-python
 import os
 import json
 import time
