@@ -61,7 +61,8 @@ def ask_gemini(prompt_text):
 # --- PART A: FETCH SEC EDGAR TICKER MAP (100% FREE, NO LIMITS) ---
 def get_sec_cik_map():
     try:
-        r = requests.get("https://sec.gov", headers=SEC_HEADERS)
+r = requests.get("https://www." + "sec.gov/files/company_tickers.json", headers=SEC_HEADERS)
+
         data = r.json()
         return {item["ticker"].upper(): str(item["cik_str"]).zfill(10) for item in data.values()}
     except Exception as e:
@@ -70,7 +71,8 @@ def get_sec_cik_map():
 
 def get_latest_sec_financials(cik):
     try:
-        url = f"https://sec.gov{cik}.json"
+url = "https://data." + "sec.gov/api/xbrl/companyfacts/CIK" + f"{cik}.json"
+
         facts = requests.get(url, headers=SEC_HEADERS).json().get("facts", {}).get("us-gaap", {})
         time.sleep(0.2) # Respect SEC 10 requests/sec limit
 
