@@ -30,10 +30,7 @@ if os.path.exists(MEMORY_FILE):
     with open(MEMORY_FILE, "r") as f:
         memory = json.load(f)
 else:
-    memory = {"read_calls": [], "market_caps": {}, "sec_reports": []}
-
-if "sec_reports" not in memory:
-    memory["sec_reports"] = []
+    memory = {"read_calls": [], "market_caps": {}}
 
 checks_today = 0
 MAX_DAILY_CHECKS = 24
@@ -43,7 +40,7 @@ def send_to_discord(text):
     chunks = [text[i:i+1900] for i in range(0, len(text), 1900)]
     for chunk in chunks:
         requests.post(discord_url, json={"content": chunk})
-        time.sleep(2.5)
+        time.sleep(2.5) # Safe pacing so Discord never blocks long multi-part reports
 
 def ask_gemini(prompt_text):
     for attempt in range(3):
@@ -58,7 +55,6 @@ def ask_gemini(prompt_text):
             time.sleep(15)
     return None
 
-# --- PART A: FETCH SEC EDGAR TICKER MAP (100% FREE, NO LIMITS) ---
 def get_sec_cik_map():
     try:
         sec_tickers_url = "https://www." + "sec.gov/files/company_tickers.json"
@@ -70,6 +66,8 @@ def get_sec_cik_map():
         return {}
 
 def get_latest_sec_financials(cik):
+    if not cik:
+        return None
     try:
         url = "https://data." + "sec.gov/api/xbrl/companyfacts/CIK" + f"{cik}.json"
         facts = requests.get(url, headers=SEC_HEADERS).json().get("facts", {}).get("us-gaap", {})
@@ -100,45 +98,24 @@ def get_latest_sec_financials(cik):
         ocf_str, _ = extract_recent_two(["NetCashProvidedByUsedInOperatingActivities"])
         capex_str, _ = extract_recent_two(["PaymentsToAcquirePropertyPlantAndEquipment"])
 
-        return {
-            "filed": filed_date,
-            "cash": cash_str,
-            "debt": debt_str,
-            "net_income": ni_str,
-            "operating_cash_flow": ocf_str,
-            "capex": capex_str
-        }
+        if not filed_date:
+            return None
+
+        return (
+            f"📑 **Official SEC Filing Numbers (Latest Filing: {filed_date})**\n"
+            f"• **Cash & Equivalents:** {cash_str}\n"
+            f"• **Total / Long-Term Debt:** {debt_str}\n"
+            f"• **Net Income:** {ni_str}\n"
+            f"• **Operating Cash Flow:** {ocf_str}\n"
+            f"• **CapEx (Subtract from OCF for Free Cash Flow):** {capex_str}\n\n"
+        )
     except Exception as e:
         return None
 
-# --- STEP 1: CHECK OFFICIAL SEC REPORTS FOR ALL 22 STOCKS (FREE & UNLIMITED) ---
-print("Checking official SEC EDGAR financial filings...")
+print("Loading SEC ticker directory...")
 cik_map = get_sec_cik_map()
 
-for ticker in TICKERS:
-    cik = cik_map.get(ticker.upper())
-    if not cik:
-        continue
-    
-    sec_data = get_latest_sec_financials(cik)
-    if sec_data and sec_data["filed"]:
-        sec_id = f"{ticker}_SEC_{sec_data['filed']}"
-        if sec_id not in memory["sec_reports"]:
-            print(f"New SEC filing found for {ticker} (Filed {sec_data['filed']})!")
-            sec_msg = (
-                f"📑 **Official SEC Filing Update: {ticker}** (Filed {sec_data['filed']})\n"
-                f"• **Cash & Equivalents:** {sec_data['cash']}\n"
-                f"• **Total / Long-Term Debt:** {sec_data['debt']}\n"
-                f"• **Net Income:** {sec_data['net_income']}\n"
-                f"• **Operating Cash Flow:** {sec_data['operating_cash_flow']}\n"
-                f"• **CapEx (Subtract from OCF for Free Cash Flow):** {sec_data['capex']}"
-            )
-            send_to_discord(sec_msg)
-            memory["sec_reports"].append(sec_id)
-            with open(MEMORY_FILE, "w") as f:
-                json.dump(memory, f, indent=2)
-
-# --- STEP 2: CHECK EARNINGS CALL TRANSCRIPTS (24 CHECKS/DAY LIMIT) ---
+# --- CHECK EARNINGS CALL TRANSCRIPTS & ATTACH MATCHING SEC DATA ---
 for ticker in TICKERS:
     if checks_today >= MAX_DAILY_CHECKS:
         print("Reached daily free Alpha Vantage limit (24 checks). Will continue tomorrow!")
@@ -171,8 +148,12 @@ for ticker in TICKERS:
             if "transcript" not in response_json or not response_json["transcript"]:
                 continue
 
-            print(f"Found new call! Reading {call_id}...")
+            print(f"Found new call! Reading {call_id} and fetching matching SEC report...")
 
+            # 1. Fetch matching SEC EDGAR numbers ONLY when a transcript is found
+            sec_block = get_latest_sec_financials(cik_map.get(ticker.upper())) or ""
+
+            # 2. Check Market Cap & compare to previous quarter
             market_cap_note = "Not available in transcript"
             if checks_today < MAX_DAILY_CHECKS:
                 ov_params = {
@@ -202,7 +183,7 @@ for ticker in TICKERS:
 
             prompt = f"""
             Analyse this earnings call transcript for {ticker} ({year} Q{quarter}).
-            Extract ONLY the following 6 items using clear bullet points. If a number is not mentioned in the call, write "Not mentioned on call (see SEC Filing update)".
+            Extract ONLY the following 6 items using clear bullet points. If a number is not mentioned in the call, write "Not mentioned on call (see SEC Filing numbers above)".
 
             1. **Revenue Growth (YoY %):** State the exact year-over-year revenue growth percentage.
             2. **Market Cap:** Use this data: {market_cap_note} (Also mention if management referenced share buybacks or valuation on the call).
@@ -220,8 +201,9 @@ for ticker in TICKERS:
                 print(f"Skipping {call_id} for today due to Google traffic.")
                 continue
             
-            header = f"📊 **{ticker} — {year} Q{quarter} Earnings Call Breakdown**\n\n"
-            send_to_discord(header + ai_text)
+            # Combine Header + Official SEC Numbers + Earnings Call Breakdown into one clean post
+            header = f"📊 **{ticker} — {year} Q{quarter} Complete Earnings Breakdown**\n\n"
+            send_to_discord(header + sec_block + ai_text)
 
             memory["read_calls"].append(call_id)
             with open(MEMORY_FILE, "w") as f:
