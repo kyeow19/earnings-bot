@@ -10,8 +10,32 @@
     "AMD_2026_Q1",
     "ELF_2026_Q1",
     "ELF_2026_Q2",
-    "ELF_2026_Q3"
+    "ELF_2026_Q3",
+    "AMD_2026_Q3",
+    "SOFI_2026_Q1"
   ],
   "market_caps": {},
-  "sec_reports": []
+  "sec_reports": [
+    "BYND_SEC_2026-11-10",
+    "HIMS_SEC_2026-11-09",
+    "AMD_SEC_2026-11-04",
+    "ELF_SEC_2026-11-05",
+    "SOFI_SEC_2026-11-05",
+    "HNST_SEC_2026-11-05",
+    "TSLA_SEC_2026-10-22",
+    "PLTR_SEC_2026-11-03",
+    "FUBO_SEC_2026-11-18",
+    "CRM_SEC_2026-12-03",
+    "NOW_SEC_2026-10-28",
+    "META_SEC_2026-10-22",
+    "PATH_SEC_2026-12-08",
+    "WYNN_SEC_2026-11-05",
+    "COIN_SEC_2026-10-29",
+    "GOOG_SEC_2026-10-29",
+    "CELH_SEC_2026-11-05",
+    "CAKE_SEC_2026-11-02",
+    "SPCX_SEC_2026-10-22",
+    "NKE_SEC_2026-10-02",
+    "NFLX_SEC_2026-10-21"
+  ]
 }
