@@ -43,7 +43,7 @@ def send_to_discord(text):
     chunks = [text[i:i+1900] for i in range(0, len(text), 1900)]
     for chunk in chunks:
         requests.post(discord_url, json={"content": chunk})
-        time.sleep(0.5)
+        time.sleep(2.5)
 
 def ask_gemini(prompt_text):
     for attempt in range(3):
