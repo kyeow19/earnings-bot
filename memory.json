@@ -12,8 +12,11 @@
     "ELF_2026_Q2",
     "ELF_2026_Q3",
     "AMD_2026_Q3",
-    "SOFI_2026_Q1"
+    "SOFI_2026_Q1",
+    "ELF_2026_Q4",
+    "SOFI_2026_Q2",
+    "SOFI_2026_Q3"
   ],
   "market_caps": {},
-  "sec_reports": [  ]
+  "sec_reports": []
 }
