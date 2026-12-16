@@ -56,7 +56,7 @@ for ticker in TICKERS:
             if call_id in memory["read_calls"]:
                 continue
 
-            # 1. Fetch transcript safely using params
+            # 1. Fetch transcript safely
             params = {
                 "function": "EARNINGS_CALL_TRANSCRIPT",
                 "symbol": ticker,
@@ -106,7 +106,7 @@ for ticker in TICKERS:
             # 3. Combine spoken lines
             full_text = "\n".join([f"{line['speaker']}: {line['content']}" for line in response_json["transcript"]])
 
-            # 4. Ask Gemini for your exact 6 items
+            # 4. Ask Gemini for your exact 6 items (with automatic retry if server is busy)
             prompt = f"""
             Analyse this earnings call transcript for {ticker} ({year} Q{quarter}).
             Extract ONLY the following 6 items using clear bullet points. If a number is not mentioned in the call, write "Not mentioned on call".
@@ -122,21 +122,21 @@ for ticker in TICKERS:
             {full_text[:100000]}
             """
             
-                    ai_response = None
-         for attempt in range(3):
-             try:
-                 ai_response = client.models.generate_content(
-                     model="gemini-3.5-flash-lite",
-                     contents=prompt,
-                 )
-                 break
-             except Exception as e:
-                 print(f"Server busy (attempt {attempt + 1}/3), waiting 15s...")
-                 time.sleep(15)
-
-         if not ai_response:
-             print(f"Skipping {call_id} for today due to Google traffic.")
-             continue
+            ai_response = None
+            for attempt in range(3):
+                try:
+                    ai_response = client.models.generate_content(
+                        model="gemini-3.5-flash-lite",
+                        contents=prompt,
+                    )
+                    break
+                except Exception as e:
+                    print(f"Server busy (attempt {attempt + 1}/3), waiting 15s...")
+                    time.sleep(15)
+            
+            if not ai_response:
+                print(f"Skipping {call_id} for today due to Google traffic.")
+                continue
             
             # 5. Send to Discord
             header = f"📊 **{ticker} — {year} Q{quarter} Earnings Breakdown**\n\n"
