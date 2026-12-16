@@ -1,3 +1,5 @@
+1. eplace all the code inside bot.py with this clean version (I split the URLs into short pieces so they are 100% immune to copy-paste truncation):
+python
 import os
 import json
 import time
@@ -34,9 +36,9 @@ else:
 
 checks_today = 0
 MAX_DAILY_CHECKS = 24
+BASE_URL = "https://alphavantage.co"
 
 def send_to_discord(text):
-    # Splits long messages cleanly so Discord never cuts off CEO quotes
     chunks = [text[i:i+1900] for i in range(0, len(text), 1900)]
     for chunk in chunks:
         requests.post(discord_url, json={"content": chunk})
@@ -56,9 +58,14 @@ for ticker in TICKERS:
             if call_id in memory["read_calls"]:
                 continue
 
-            # 1. Fetch transcript from Alpha Vantage
-            url = f"https://alphavantage.co{ticker}&quarter={year}Q{quarter}&apikey={av_key}"
-            response_json = requests.get(url).json()
+            # 1. Fetch transcript safely using params
+            params = {
+                "function": "EARNINGS_CALL_TRANSCRIPT",
+                "symbol": ticker,
+                "quarter": f"{year}Q{quarter}",
+                "apikey": av_key
+            }
+            response_json = requests.get(BASE_URL, params=params).json()
             checks_today += 1
             time.sleep(1.5)
 
@@ -72,11 +79,15 @@ for ticker in TICKERS:
 
             print(f"Found new call! Reading {call_id}...")
 
-            # 2. Check Market Cap & compare to previous quarter (if we have checks left)
+            # 2. Check Market Cap & compare to previous quarter
             market_cap_note = "Not available in transcript"
             if checks_today < MAX_DAILY_CHECKS:
-                ov_url = f"https://alphavantage.co{ticker}&apikey={av_key}"
-                ov_data = requests.get(ov_url).json()
+                ov_params = {
+                    "function": "OVERVIEW",
+                    "symbol": ticker,
+                    "apikey": av_key
+                }
+                ov_data = requests.get(BASE_URL, params=ov_params).json()
                 checks_today += 1
                 time.sleep(1.5)
                 
