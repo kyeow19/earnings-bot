@@ -6,7 +6,12 @@
     "HIMS_2026_Q1",
     "HIMS_2026_Q2",
     "HIMS_2026_Q3",
-    "AMD_2026_Q2"
+    "AMD_2026_Q2",
+    "AMD_2026_Q1",
+    "ELF_2026_Q1",
+    "ELF_2026_Q2",
+    "ELF_2026_Q3"
   ],
-  "market_caps": {}
+  "market_caps": {},
+  "sec_reports": []
 }
