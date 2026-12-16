@@ -12,25 +12,28 @@ TICKERS = [
     "GOOG", "CELH", "CAKE", "SPCX", "NKE", "NFLX"
 ]
 
-# Automatically check current year and next year
+# SEC EDGAR requires a contact email in the header (free, no signup needed)
+SEC_HEADERS = {"User-Agent": "PersonalEarningsBot research@example.com"}
+
 current_year = datetime.date.today().year
 YEARS_TO_CHECK = [str(current_year), str(current_year + 1)]
 QUARTERS = ["1", "2", "3", "4"]
 
-# Load your secret keys
 av_key = os.environ["AV_KEY"]
 gemini_key = os.environ["GEMINI_KEY"]
 discord_url = os.environ["DISCORD_URL"]
 
 client = genai.Client(api_key=gemini_key)
 
-# Load memory (tracks read calls AND previous market caps)
 MEMORY_FILE = "memory.json"
 if os.path.exists(MEMORY_FILE):
     with open(MEMORY_FILE, "r") as f:
         memory = json.load(f)
 else:
-    memory = {"read_calls": [], "market_caps": {}}
+    memory = {"read_calls": [], "market_caps": {}, "sec_reports": []}
+
+if "sec_reports" not in memory:
+    memory["sec_reports"] = []
 
 checks_today = 0
 MAX_DAILY_CHECKS = 24
@@ -42,9 +45,104 @@ def send_to_discord(text):
         requests.post(discord_url, json={"content": chunk})
         time.sleep(0.5)
 
+def ask_gemini(prompt_text):
+    for attempt in range(3):
+        try:
+            res = client.models.generate_content(
+                model="gemini-3.5-flash-lite",
+                contents=prompt_text,
+            )
+            return res.text
+        except Exception as e:
+            print(f"Server busy (attempt {attempt + 1}/3), waiting 15s...")
+            time.sleep(15)
+    return None
+
+# --- PART A: FETCH SEC EDGAR TICKER MAP (100% FREE, NO LIMITS) ---
+def get_sec_cik_map():
+    try:
+        r = requests.get("https://sec.gov", headers=SEC_HEADERS)
+        data = r.json()
+        return {item["ticker"].upper(): str(item["cik_str"]).zfill(10) for item in data.values()}
+    except Exception as e:
+        print("Could not load SEC ticker map:", e)
+        return {}
+
+def get_latest_sec_financials(cik):
+    try:
+        url = f"https://sec.gov{cik}.json"
+        facts = requests.get(url, headers=SEC_HEADERS).json().get("facts", {}).get("us-gaap", {})
+        time.sleep(0.2) # Respect SEC 10 requests/sec limit
+
+        def extract_recent_two(tag_list):
+            for tag in tag_list:
+                if tag in facts:
+                    units = facts[tag].get("units", {}).get("USD", [])
+                    # Filter for quarterly/annual 10-Q and 10-K filings
+                    filings = [u for u in units if u.get("form") in ["10-Q", "10-K"] and "val" in u]
+                    # Deduplicate by end date, keeping newest filed
+                    by_end = {}
+                    for f in filings:
+                        end = f["end"]
+                        if end not in by_end or f["filed"] > by_end[end]["filed"]:
+                            by_end[end] = f
+                    sorted_vals = sorted(by_end.values(), key=lambda x: x["end"], reverse=True)
+                    if len(sorted_vals) >= 2:
+                        curr, prev = sorted_vals[0], sorted_vals[1]
+                        direction = "UP" if curr["val"] > prev["val"] else "DOWN"
+                        curr_m = round(curr["val"] / 1_000_000, 1)
+                        prev_m = round(prev["val"] / 1_000_000, 1)
+                        return f"${curr_m}M ({direction} from ${prev_m}M prior period, ended {curr['end']})", curr["filed"]
+            return "Not reported in US-GAAP XBRL", None
+
+        cash_str, filed_date = extract_recent_two(["CashAndCashEquivalentsAtCarryingValue", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"])
+        debt_str, _ = extract_recent_two(["LongTermDebtAndCapitalLeaseObligations", "LongTermDebt", "DebtCurrent"])
+        ni_str, _ = extract_recent_two(["NetIncomeLoss"])
+        ocf_str, _ = extract_recent_two(["NetCashProvidedByUsedInOperatingActivities"])
+        capex_str, _ = extract_recent_two(["PaymentsToAcquirePropertyPlantAndEquipment"])
+
+        return {
+            "filed": filed_date,
+            "cash": cash_str,
+            "debt": debt_str,
+            "net_income": ni_str,
+            "operating_cash_flow": ocf_str,
+            "capex": capex_str
+        }
+    except Exception as e:
+        return None
+
+# --- STEP 1: CHECK OFFICIAL SEC REPORTS FOR ALL 22 STOCKS (FREE & UNLIMITED) ---
+print("Checking official SEC EDGAR financial filings...")
+cik_map = get_sec_cik_map()
+
+for ticker in TICKERS:
+    cik = cik_map.get(ticker.upper())
+    if not cik:
+        continue
+    
+    sec_data = get_latest_sec_financials(cik)
+    if sec_data and sec_data["filed"]:
+        sec_id = f"{ticker}_SEC_{sec_data['filed']}"
+        if sec_id not in memory["sec_reports"]:
+            print(f"New SEC filing found for {ticker} (Filed {sec_data['filed']})!")
+            sec_msg = (
+                f"📑 **Official SEC Filing Update: {ticker}** (Filed {sec_data['filed']})\n"
+                f"• **Cash & Equivalents:** {sec_data['cash']}\n"
+                f"• **Total / Long-Term Debt:** {sec_data['debt']}\n"
+                f"• **Net Income:** {sec_data['net_income']}\n"
+                f"• **Operating Cash Flow:** {sec_data['operating_cash_flow']}\n"
+                f"• **CapEx (Subtract from OCF for Free Cash Flow):** {sec_data['capex']}"
+            )
+            send_to_discord(sec_msg)
+            memory["sec_reports"].append(sec_id)
+            with open(MEMORY_FILE, "w") as f:
+                json.dump(memory, f, indent=2)
+
+# --- STEP 2: CHECK EARNINGS CALL TRANSCRIPTS (24 CHECKS/DAY LIMIT) ---
 for ticker in TICKERS:
     if checks_today >= MAX_DAILY_CHECKS:
-        print("Reached daily free limit (24 checks). Will continue tomorrow!")
+        print("Reached daily free Alpha Vantage limit (24 checks). Will continue tomorrow!")
         break
 
     for year in YEARS_TO_CHECK:
@@ -56,7 +154,6 @@ for ticker in TICKERS:
             if call_id in memory["read_calls"]:
                 continue
 
-            # 1. Fetch transcript safely
             params = {
                 "function": "EARNINGS_CALL_TRANSCRIPT",
                 "symbol": ticker,
@@ -77,7 +174,6 @@ for ticker in TICKERS:
 
             print(f"Found new call! Reading {call_id}...")
 
-            # 2. Check Market Cap & compare to previous quarter
             market_cap_note = "Not available in transcript"
             if checks_today < MAX_DAILY_CHECKS:
                 ov_params = {
@@ -103,13 +199,11 @@ for ticker in TICKERS:
                     
                     memory["market_caps"][ticker] = curr_mc
 
-            # 3. Combine spoken lines
             full_text = "\n".join([f"{line['speaker']}: {line['content']}" for line in response_json["transcript"]])
 
-            # 4. Ask Gemini for your exact 6 items (with automatic retry if server is busy)
             prompt = f"""
             Analyse this earnings call transcript for {ticker} ({year} Q{quarter}).
-            Extract ONLY the following 6 items using clear bullet points. If a number is not mentioned in the call, write "Not mentioned on call".
+            Extract ONLY the following 6 items using clear bullet points. If a number is not mentioned in the call, write "Not mentioned on call (see SEC Filing update)".
 
             1. **Revenue Growth (YoY %):** State the exact year-over-year revenue growth percentage.
             2. **Market Cap:** Use this data: {market_cap_note} (Also mention if management referenced share buybacks or valuation on the call).
@@ -122,27 +216,14 @@ for ticker in TICKERS:
             {full_text[:100000]}
             """
             
-            ai_response = None
-            for attempt in range(3):
-                try:
-                    ai_response = client.models.generate_content(
-                        model="gemini-3.5-flash-lite",
-                        contents=prompt,
-                    )
-                    break
-                except Exception as e:
-                    print(f"Server busy (attempt {attempt + 1}/3), waiting 15s...")
-                    time.sleep(15)
-            
-            if not ai_response:
+            ai_text = ask_gemini(prompt)
+            if not ai_text:
                 print(f"Skipping {call_id} for today due to Google traffic.")
                 continue
             
-            # 5. Send to Discord
-            header = f"📊 **{ticker} — {year} Q{quarter} Earnings Breakdown**\n\n"
-            send_to_discord(header + ai_response.text)
+            header = f"📊 **{ticker} — {year} Q{quarter} Earnings Call Breakdown**\n\n"
+            send_to_discord(header + ai_text)
 
-            # 6. Save progress to memory
             memory["read_calls"].append(call_id)
             with open(MEMORY_FILE, "w") as f:
                 json.dump(memory, f, indent=2)
